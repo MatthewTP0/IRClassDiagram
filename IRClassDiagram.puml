@@ -1,0 +1,118 @@
+@startuml
+' Title / note
+title Castor — Diagram → IR → Code class model
+
+' Components as classes with key methods (public shown with +)
+class DiagramEditor <<component>> {
+  + addNode(node: Node): void
+  + updateNode(nodeId: String, props: Map): void
+  + removeNode(nodeId: String): void
+  + getDiagramState(): DiagramState
+  + syncDiagramToIR(): SyncResult
+  - localState: DiagramState
+}
+
+class DiagramState <<valueObject>> {
+  + nodes: Map<String,Node>
+  + edges: List<Edge>
+  + operations: List<Operation>
+  + applyChange(op: Operation): void
+  + getOperations(): List<Operation>
+  + serialize(): JSONObject
+}
+
+class DiagramAdapter <<component>> {
+  + mapToOperations(diagramState: DiagramState): List<Operation>
+  + transformPayload(payload: JSONObject): List<Operation>
+}
+
+enum OperationType {
+  ADD_NODE
+  REMOVE_NODE
+  UPDATE_NODE
+  RENAME
+  ADD_EDGE
+  REMOVE_EDGE
+  UPDATE_EDGE
+}
+
+class Operation <<entity>> {
+  + id: String
+  + type: OperationType
+  + payload: JSONObject
+  + timestamp: Date
+  + toJSON(): JSONObject
+}
+
+class IRBuilder <<component>> {
+  + applyDiagramUpdate(payload: JSONObject): ApplyResult
+  + applyOperation(op: Operation): void
+  + assignStableIDs(newElements: List<JSONObject>): void
+  + updateExistingElement(id: String, changes: JSONObject): void
+  + validateSchema(): ValidationResult
+}
+
+class IRStore <<storage>> {
+  + irJson: JSONObject
+  + save(updatedIR: JSONObject): SaveResult
+  + load(): JSONObject
+  + notifyCodeGen(): void
+}
+
+class CodeGenerator <<component>> {
+  + onIRChange(irJson: JSONObject): void
+  + generateCode(irJson: JSONObject): GenerateResult
+  + performASTDiff(existingFiles: FileSet, generatedFiles: FileSet): DiffResult
+  + applyCodeChanges(patches: PatchSet): void
+}
+
+' Simple domain elements
+class Node {
+  + id: String
+  + label: String
+  + type: String
+  + properties: JSONObject
+}
+
+class Edge {
+  + id: String
+  + sourceId: String
+  + targetId: String
+  + type: String
+  + properties: JSONObject
+}
+
+' Relationships / associations
+DiagramEditor *-- DiagramState : "owns / edits (composition)"
+DiagramState "1" o-- "*" Operation : "accumulates"
+DiagramEditor ..> DiagramAdapter : "uses / calls"
+DiagramAdapter --> IRBuilder : "submits operations / payload"
+IRBuilder --> IRStore : "save(updated IR)"
+IRStore --> CodeGenerator : "notifyChange()"
+
+' Additional navigable associations
+IRBuilder ..> Operation : "applyOperation(op)"
+IRBuilder ..> Node : "creates/updates"
+IRBuilder ..> Edge : "creates/updates"
+CodeGenerator ..> IRStore : "reads irJson"
+
+' Notes for clarity
+note top of DiagramEditor
+  DiagramEditor keeps an in-memory DiagramState while
+  the user edits. On syncDiagramToIR() it serializes the
+  state and sends it (batch) to the IRBuilder via the
+  DiagramAdapter.
+end note
+
+note right of IRBuilder
+  IRBuilder:
+  - maps operations -> IR mutations
+  - assigns stable IDs for new elements
+  - validates JSON schema before saving
+end note
+
+note right of IRStore
+  IRStore is persistent JSON storage for the IR (single source of truth).
+  On successful save it notifies the CodeGenerator to run codegen (with AST diff).
+end note
+@enduml
