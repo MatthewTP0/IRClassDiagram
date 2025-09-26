@@ -1,0 +1,18 @@
+@startuml
+actor User
+
+User -> DiagramUI : Edit diagram (add/modify/delete element)
+DiagramUI -> DiagramAdapter : Send local changes as operations
+DiagramAdapter -> IRBuilder : Submit operations (payload)
+
+IRBuilder -> IRBuilder : Assign stable IDs to new elements
+IRBuilder -> IRBuilder : Update existing elements
+IRBuilder -> IRBuilder : Validate IR schema
+
+IRBuilder -> IRStore : Save updated IR (JSON)
+IRStore --> IRBuilder : Save successful
+
+IRStore -> CodeGenLayer : Notify of new IR changes
+CodeGenLayer -> CodeGenLayer : Trigger code generation
+
+@enduml
